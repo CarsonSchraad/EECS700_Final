@@ -1,0 +1,7 @@
+Requirements:
+insightface
+onnxruntime
+opencv-python
+numpy
+pandas
+matplotlib
