@@ -1,0 +1,9 @@
+Score matrix: 3200 probes x 994 gallery, 2048-bit templates
+
+All probes             d'=  7.506  EER=1.57e-06 @ thr=0.3457  rank-1=1.0000  max CMC=1.0000 at rank 1  genuine mean=0.1365  impostor mean=0.4968
+noisy (img2)           d'= 10.730  EER=1.26e-06 @ thr=0.2646  rank-1=1.0000  max CMC=1.0000 at rank 1  genuine mean=0.1451  impostor mean=0.4965
+profile (img3)         d'=  8.102  EER=1.89e-06 @ thr=0.3457  rank-1=1.0000  max CMC=1.0000 at rank 1  genuine mean=0.2194  impostor mean=0.4972
+blurred (img4)         d'= 19.042  EER=0.00e+00 @ thr=0.1924  rank-1=1.0000  max CMC=1.0000 at rank 1  genuine mean=0.0918  impostor mean=0.4971
+occluded (img5)        d'= 13.267  EER=0.00e+00 @ thr=0.1899  rank-1=1.0000  max CMC=1.0000 at rank 1  genuine mean=0.0896  impostor mean=0.4966
+
+Weakest Q7 condition: profile (img3)
