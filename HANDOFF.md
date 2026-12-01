@@ -9,7 +9,7 @@ Lightweight face recognition: every image becomes a binary template, compared wi
 | Environment (venv, insightface, models) | Done on macOS. **Not set up on the Windows machine** (see How to run) |
 | Smoke test (`smoketest.py`) | Passed |
 | Task 1: binary templates (`templates.py`) | Done, run, committed |
-| Tasks 2-6 + Q7 (`evaluate.py`) | Done and run. **Not committed yet** |
+| Tasks 2-6 + Q7 (`evaluate.py`) | Done and run. |
 | Bonus (improve weakest Q7 condition, delta d' > 1.5) | Not started |
 | Q1 alternative model | Not started |
 | Slides (.pptx and PDF) | Not started |
