@@ -109,15 +109,20 @@ def plot_cmc(results, path):
 
 
 def plot_roc(results, path):
+    floor = 1e-7  # display floor so zero-rate segments (FAR=0 or FRR=0) remain visible on log-log axes
     plt.figure(figsize=(7, 4.5))
     for name, r in results.items():
-        plt.plot(r["far"], r["frr"], label=f"{name} (EER = {r['eer']:.2e})")
-    plt.plot([1e-7, 1], [1e-7, 1], "k--", lw=0.8, label="FAR = FRR")
-    # log-log: the errors live near zero; points with FAR or FRR exactly 0 fall off the plot
+        far_plot = np.clip(r["far"], floor, 1.0)
+        frr_plot = np.clip(r["frr"], floor, 1.0)
+        plt.plot(far_plot, frr_plot, label=f"{name} (EER = {r['eer']:.2e})")
+    plt.plot([5e-8, 1], [5e-8, 1], "k--", lw=0.8, label="FAR = FRR")
+    plt.axhline(floor, color="gray", ls=":", lw=0.7, alpha=0.6)
+    plt.axvline(floor, color="gray", ls=":", lw=0.7, alpha=0.6)
+    plt.text(1e-3, 1.4e-7, "0-error floor (1e-7)", fontsize=8, color="gray")
     plt.xscale("log")
     plt.yscale("log")
-    plt.xlim(1e-7, 1)
-    plt.ylim(1e-4, 1)
+    plt.xlim(5e-8, 1)
+    plt.ylim(5e-8, 1)
     plt.xlabel("False Accept Rate (FAR)")
     plt.ylabel("False Reject Rate (FRR)")
     plt.title("ROC curve (FAR vs FRR)")
