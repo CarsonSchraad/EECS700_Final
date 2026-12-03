@@ -1,9 +1,10 @@
 # Task 1: generate binary face templates (image -> ArcFace embedding -> bits -> CSV)
-import glob, os
+import glob, os, shutil
 import cv2
 import numpy as np
 import pandas as pd
 from insightface.app import FaceAnalysis
+from insightface.utils import ensure_available
 
 GALLERY_DIR = "GallerySet"
 PROBE_DIR = "ProbeSet"
@@ -82,7 +83,20 @@ def save_csv(path, ids, subjects, samples, bits):
 if __name__ == "__main__":
     os.makedirs("outputs", exist_ok=True)
 
-    app = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
+    model_name = "antelopev2"
+    model_dir = ensure_available("models", model_name)
+    nested = os.path.join(model_dir, model_name)
+    if os.path.isdir(nested):  # flatten double-nested archive layout on fresh machines
+        for f in glob.glob(os.path.join(nested, "*.onnx")):
+            shutil.move(f, os.path.join(model_dir, os.path.basename(f)))
+        if not os.listdir(nested):
+            os.rmdir(nested)
+
+    app = FaceAnalysis(
+        name=model_name,
+        providers=["CPUExecutionProvider"],
+        allowed_modules=["detection", "recognition"],
+    )
     app.prepare(ctx_id=-1, det_size=(640, 640))  # -1 = CPU
 
     R = make_projection()
@@ -102,3 +116,4 @@ if __name__ == "__main__":
     # how many images used each detection method
     for name, d in [("gallery", g), ("probe", p)]:
         print(name, pd.Series(d[4]).value_counts().to_dict())
+

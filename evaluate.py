@@ -174,3 +174,13 @@ if __name__ == "__main__":
     print("\n" + text)
     with open(os.path.join(OUT_DIR, "results.txt"), "w") as f:
         f.write(text + "\n")
+
+    with open("outputs/Q1.txt", "w") as f:
+        for csv_p, npy_p, n in [
+            ("outputs/GallerySet_binary.csv", "outputs/gallery_emb.npy", 5),
+            ("outputs/ProbeSet_binary.csv", "outputs/probe_emb.npy", 20),
+        ]:
+            ids = pd.read_csv(csv_p, usecols=["id"])["id"].iloc[:n]
+            emb = np.load(npy_p)[:n]
+            for img_id, v in zip(ids, emb):
+                print(img_id, np.round(v[:6], 4), "...", np.round(v[-2:], 4), file=f)
