@@ -13,7 +13,6 @@ Execution:
 Outputs (written to outputs/):
     GallerySet_binary.csv, ProbeSet_binary.csv
     gallery_emb.npy, probe_emb.npy
-    score_matrix.npy, score_matrix_{noisy,profile,blurred,occluded}.npy
     results.txt, Q1.txt, Q2.txt
     figures/{hist_all,hist_noisy,hist_profile,hist_blurred,hist_occluded,cmc,roc}.png
 """
