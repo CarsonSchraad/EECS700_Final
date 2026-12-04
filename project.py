@@ -18,14 +18,9 @@ Outputs (written to outputs/):
     figures/{hist_all,hist_noisy,hist_profile,hist_blurred,hist_occluded,cmc,roc}.png
 """
 
-import glob
-import os
-import shutil
-
+# Task 1: generate binary face templates (image -> ArcFace embedding -> bits -> CSV)
+import glob, os, shutil
 import cv2
-import matplotlib
-matplotlib.use("Agg")  # write PNGs without needing a display
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from insightface.app import FaceAnalysis
@@ -33,100 +28,69 @@ from insightface.utils import ensure_available
 
 GALLERY_DIR = "GallerySet"
 PROBE_DIR = "ProbeSet"
-OUT_DIR = "outputs"
-FIG_DIR = os.path.join(OUT_DIR, "figures")
+N_BITS = 2048 #template length
+SEED = 42 #fixed seed for reproducibility
 
-MODEL_NAME = "antelopev2"
-N_BITS = 2048  # template length in bits
-SEED = 42      # fixed seed for reproducibility
-CONDITIONS = {"img2": "noisy", "img3": "profile", "img4": "blurred", "img5": "occluded"}
-
-
-# ---- Task 1: find images & parse labels ----
+# ---- find images ----
 def list_images(path):
     # sort by filename so row order is identical on every machine
-    return sorted(glob.glob(os.path.join(path, "*", "*.jpg")), key=lambda p: os.path.basename(p))
+    paths = sorted(glob.glob(os.path.join(path, "*", "*.jpg")), key=lambda p: os.path.basename(p))
+    return paths
 
 
+# ---- labels ----
+# parse image label from path
 def parse_label(path):
-    stem = os.path.splitext(os.path.basename(path))[0]  # e.g. "subject001_img3"
-    subject, sample = stem.split("_")                   # e.g. "subject001", "img3"
+    stem = os.path.splitext(os.path.basename(path))[0] #format --> "subject001_img3"
+    subject, sample = stem.split("_") # format--> "subject--1", "img3"
     return stem, subject, sample
 
-
-# ---- Task 1: image -> 512-d embedding ----
-def load_face_app(model_name=MODEL_NAME):
-    # Download model pack if missing and flatten antelopev2's double-nested zip folder
-    model_dir = ensure_available("models", model_name)
-    nested = os.path.join(model_dir, model_name)
-    if os.path.isdir(nested):
-        for f in glob.glob(os.path.join(nested, "*.onnx")):
-            shutil.move(f, os.path.join(model_dir, os.path.basename(f)))
-        if not os.listdir(nested):
-            os.rmdir(nested)
-
-    app = FaceAnalysis(
-        name=model_name,
-        providers=["CPUExecutionProvider"],
-        allowed_modules=["detection", "recognition"],
-    )
-    app.prepare(ctx_id=-1, det_size=(640, 640))  # -1 = CPU
-    return app
-
-
+# ---- image -> 512-d embedding ----
 def get_embedding(app, img):
     # attempt normal detection first
     faces = app.get(img)
     if faces:
         # keep the largest face if several are found
-        face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+        face = max(faces, key=lambda f: (f.bbox[2]-f.bbox[0]) * (f.bbox[3]-f.bbox[1]))
         return face.normed_embedding, "detected"
     pad = max(img.shape[:2]) // 2
     # pad image if no face found
     padded = cv2.copyMakeBorder(img, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(0, 0, 0))
     faces = app.get(padded)
     if faces:
-        face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+        face = max(faces, key=lambda f: (f.bbox[2]-f.bbox[0]) * (f.bbox[3]-f.bbox[1]))
         return face.normed_embedding, "padded"
     # fallback to whole image
     crop = cv2.resize(img, (112, 112))
     feat = app.models["recognition"].get_feat(crop).flatten()
-    return feat / np.linalg.norm(feat), "whole_image"  # normalize to length 1
+    return feat / np.linalg.norm(feat), "whole_image" # normalize to length 1
 
-
+# ---- embed a whole folder ----
 def embed_folder(app, root, limit=None):
     paths = list_images(root)
     if limit:
         paths = paths[:limit]  # limit is for quick tests
-    ids, subjects, samples, embs, how = [], [], [], [], []
+    ids, subjects, samples, embs, how = [], [], [], [], []  # parallel lists, one entry per image
     for i, p in enumerate(paths):
         img = cv2.imread(p)
-        if img is None:
-            raise FileNotFoundError(f"Could not read image: {p}")
         emb, method = get_embedding(app, img)
         stem, subj, samp = parse_label(p)
-        ids.append(stem)
-        subjects.append(subj)
-        samples.append(samp)
-        embs.append(emb)
-        how.append(method)
+        ids.append(stem); subjects.append(subj); samples.append(samp); embs.append(emb); how.append(method)
         if i % 100 == 0:
             print(f"{root}: {i}/{len(paths)}")
     return ids, subjects, samples, np.array(embs, dtype=np.float32), how
 
-
-# ---- Task 1: floats -> bits & CSV ----
+# ---- floats -> bits ----
 def make_projection(dim=512, n_bits=N_BITS, seed=SEED):
     # random 512 x 2048 matrix; create once and reuse for gallery AND probes
     rng = np.random.RandomState(seed)
     return rng.standard_normal((dim, n_bits)).astype(np.float32)
 
-
 def binarize(embs, R):
     # each bit = which side of a random hyperplane the embedding falls on
     return (embs @ R > 0).astype(np.uint8)
 
-
+# ---- save CSV ----
 def save_csv(path, ids, subjects, samples, bits):
     df = pd.DataFrame(bits, columns=[f"b{i}" for i in range(bits.shape[1])])
     # inserted at column 0, so final order is id | subject | sample | b0...
@@ -135,14 +99,31 @@ def save_csv(path, ids, subjects, samples, bits):
     df.insert(0, "id", ids)
     df.to_csv(path, index=False)
 
+# Tasks 2-6 + Q7: score matrix, genuine/impostor histograms, d', CMC, ROC/EER, per-condition d'
+#
+# Input:  outputs/GallerySet_binary.csv, outputs/ProbeSet_binary.csv 
+# Output: outputs/figures/*.png, outputs/results.txt
+# Run:    python evaluate.py        (needs numpy, pandas, matplotlib; ~1 min, no model needed)
+import os
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")  # write PNGs without needing a display
+import matplotlib.pyplot as plt
 
-# ---- Task 2: score matrix (normalized Hamming distance, probes x gallery) ----
+OUT_DIR = "outputs"
+FIG_DIR = os.path.join(OUT_DIR, "figures")
+CONDITIONS = {"img2": "noisy", "img3": "profile", "img4": "blurred", "img5": "occluded"}
+
+
+# ---- load templates ----
 def load_templates(path):
     df = pd.read_csv(path)
     bits = df.filter(regex=r"^b\d+$").to_numpy(dtype=np.float32)  # b0..b2047, kept in column order
     return df["id"].to_numpy(), df["subject"].to_numpy(), df["sample"].to_numpy(), bits
 
 
+# ---- Task 2: score matrix (normalized Hamming distance, probes x gallery) ----
 def hamming_matrix(P, G):
     # bits differ where (p=1, g=0) or (p=0, g=1); two matrix multiplies count both cases at once
     return (P @ (1 - G).T + (1 - P) @ G.T) / P.shape[1]
@@ -161,6 +142,7 @@ def d_prime(gen, imp):
 
 # ---- Task 5: CMC ----
 def cmc_curve(A, probe_subj, gallery_subj):
+    # column index of each probe's true gallery match
     col = {s: j for j, s in enumerate(gallery_subj)}
     true_idx = np.array([col[s] for s in probe_subj])
     true_score = A[np.arange(len(A)), true_idx]
@@ -258,55 +240,50 @@ def summary_line(name, r):
             f"genuine mean={r['gen'].mean():.4f}  impostor mean={r['imp'].mean():.4f}")
 
 
-def save_snippets(gallery_csv, probe_csv, gallery_emb_path, probe_emb_path):
-    # Q1: raw 512-d features before binarization (first 5 gallery + 4 probes each)
-    with open(os.path.join(OUT_DIR, "Q1.txt"), "w") as f:
-        for csv_p, npy_p, n in [
-            (gallery_csv, gallery_emb_path, 5),
-            (probe_csv, probe_emb_path, 20),
-        ]:
-            ids = pd.read_csv(csv_p, usecols=["id"])["id"].iloc[:n]
-            emb = np.load(npy_p)[:n]
-            for img_id, v in zip(ids, emb):
-                print(img_id, np.round(v[:6], 4), "...", np.round(v[-2:], 4), file=f)
-
-    # Q2: 2048-bit binary templates (same 5 gallery + 20 probe images)
-    with open(os.path.join(OUT_DIR, "Q2.txt"), "w") as f:
-        for csv_p, n in [(gallery_csv, 5), (probe_csv, 20)]:
-            df = pd.read_csv(csv_p, nrows=n)
-            bit_cols = [c for c in df.columns if c.startswith("b")]
-            for _, row in df.iterrows():
-                bits = "".join(str(int(row[c])) for c in bit_cols)
-                print(f"{row['id']}: {bits[:16]}...{bits[-8:]}", file=f)
 
 
 # ---- main ----
 if __name__ == "__main__":
-    os.makedirs(FIG_DIR, exist_ok=True)
+    os.makedirs("outputs", exist_ok=True)
 
-    # Step 1: extract embeddings and generate binary CSV templates
-    app = load_face_app(MODEL_NAME)
+    model_name = "antelopev2"
+    model_dir = ensure_available("models", model_name)
+    nested = os.path.join(model_dir, model_name)
+    if os.path.isdir(nested):  # flatten double-nested archive layout on fresh machines
+        for f in glob.glob(os.path.join(nested, "*.onnx")):
+            shutil.move(f, os.path.join(model_dir, os.path.basename(f)))
+        if not os.listdir(nested):
+            os.rmdir(nested)
+
+    app = FaceAnalysis(
+        name=model_name,
+        providers=["CPUExecutionProvider"],
+        allowed_modules=["detection", "recognition"],
+    )
+    app.prepare(ctx_id=-1, det_size=(640, 640))  # -1 = CPU
+
     R = make_projection()
 
+    # g / p = (ids, subjects, samples, embeddings, methods)
     g = embed_folder(app, GALLERY_DIR)
     p = embed_folder(app, PROBE_DIR)
 
-    gallery_emb_path = os.path.join(OUT_DIR, "gallery_emb.npy")
-    probe_emb_path = os.path.join(OUT_DIR, "probe_emb.npy")
-    np.save(gallery_emb_path, g[3])
-    np.save(probe_emb_path, p[3])
+    # cache embeddings so we don't have to re-run the model
+    np.save("outputs/gallery_emb.npy", g[3])
+    np.save("outputs/probe_emb.npy", p[3])
 
-    gallery_csv = os.path.join(OUT_DIR, "GallerySet_binary.csv")
-    probe_csv = os.path.join(OUT_DIR, "ProbeSet_binary.csv")
-    save_csv(gallery_csv, g[0], g[1], g[2], binarize(g[3], R))
-    save_csv(probe_csv, p[0], p[1], p[2], binarize(p[3], R))
+    # filenames required by the assignment
+    save_csv("outputs/GallerySet_binary.csv", g[0], g[1], g[2], binarize(g[3], R))
+    save_csv("outputs/ProbeSet_binary.csv", p[0], p[1], p[2], binarize(p[3], R))
 
+    # how many images used each detection method
     for name, d in [("gallery", g), ("probe", p)]:
         print(name, pd.Series(d[4]).value_counts().to_dict())
 
-    # Step 2: load binary CSVs, compute score matrix, and evaluate Tasks 2-6 + Q7
-    _, g_subj, _, G = load_templates(gallery_csv)
-    _, p_subj, p_samp, P = load_templates(probe_csv)
+    os.makedirs(FIG_DIR, exist_ok=True)
+
+    _, g_subj, _, G = load_templates(os.path.join(OUT_DIR, "GallerySet_binary.csv"))
+    _, p_subj, p_samp, P = load_templates(os.path.join(OUT_DIR, "ProbeSet_binary.csv"))
     n_bits = G.shape[1]
     print(f"gallery {G.shape}, probes {P.shape}, {n_bits} bits")
 
@@ -314,17 +291,15 @@ if __name__ == "__main__":
     print(f"score matrix {A.shape}")
     np.save(os.path.join(OUT_DIR, "score_matrix.npy"), A)
 
-    # All probes
+    # all probes
     results = {"All probes": evaluate(A, p_subj, g_subj, n_bits)}
     plot_hist(results["All probes"], "Genuine vs impostor (all probes)", os.path.join(FIG_DIR, "hist_all.png"))
 
-    # Q7: per-condition 994 x 994 score matrices, histograms, and d'
+    # Q7: same evaluation on each probe condition
     for samp, cond in CONDITIONS.items():
         rows = p_samp == samp
         name = f"{cond} ({samp})"
-        A_cond = A[rows]
-        np.save(os.path.join(OUT_DIR, f"score_matrix_{cond}.npy"), A_cond)
-        results[name] = evaluate(A_cond, p_subj[rows], g_subj, n_bits)
+        results[name] = evaluate(A[rows], p_subj[rows], g_subj, n_bits)
         plot_hist(results[name], f"Genuine vs impostor: {cond}", os.path.join(FIG_DIR, f"hist_{cond}.png"))
 
     plot_cmc(results, os.path.join(FIG_DIR, "cmc.png"))
@@ -332,15 +307,6 @@ if __name__ == "__main__":
 
     lines = [f"Score matrix: {A.shape[0]} probes x {A.shape[1]} gallery, {n_bits}-bit templates", ""]
     lines += [summary_line(name, r) for name, r in results.items()]
-    r_all = results["All probes"]
-    mu_g, mu_i = r_all["gen"].mean(), r_all["imp"].mean()
-    sd_g, sd_i = r_all["gen"].std(), r_all["imp"].std()
-    lines += [
-        "",
-        "All probes d' formula:",
-        "  d' = |mu_g - mu_i| / sqrt((sigma_g^2 + sigma_i^2) / 2)",
-        f"     = |{mu_g:.4f} - {mu_i:.4f}| / sqrt(({sd_g:.4f}^2 + {sd_i:.4f}^2) / 2) = {r_all['d_prime']:.3f}",
-    ]
     q7 = {name: r["d_prime"] for name, r in results.items() if name != "All probes"}
     lines += ["", f"Weakest Q7 condition: {min(q7, key=q7.get)}"]
     text = "\n".join(lines)
@@ -348,5 +314,12 @@ if __name__ == "__main__":
     with open(os.path.join(OUT_DIR, "results.txt"), "w") as f:
         f.write(text + "\n")
 
-    # Step 3: export Q1 and Q2 labeled snippets
-    save_snippets(gallery_csv, probe_csv, gallery_emb_path, probe_emb_path)
+    with open("outputs/Q1.txt", "w") as f:
+        for csv_p, npy_p, n in [
+            ("outputs/GallerySet_binary.csv", "outputs/gallery_emb.npy", 5),
+            ("outputs/ProbeSet_binary.csv", "outputs/probe_emb.npy", 20),
+        ]:
+            ids = pd.read_csv(csv_p, usecols=["id"])["id"].iloc[:n]
+            emb = np.load(npy_p)[:n]
+            for img_id, v in zip(ids, emb):
+                print(img_id, np.round(v[:6], 4), "...", np.round(v[-2:], 4), file=f)
